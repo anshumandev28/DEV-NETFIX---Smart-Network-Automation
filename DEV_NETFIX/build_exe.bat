@@ -6,10 +6,11 @@ if not exist ".venv\Scripts\activate.bat" (
     py -m venv .venv
 )
 call .venv\Scripts\activate.bat
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 if errorlevel 1 goto :error
 
-pyinstaller --noconfirm --clean --windowed --name DEV_NETFIX --collect-all PySide6 run_DEV_NETFIX.py
+pyinstaller --noconfirm --clean --windowed --name DEV_NETFIX --collect-all PySide6 run_dev_netfix.py
 if errorlevel 1 goto :error
 
 echo.
