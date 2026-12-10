@@ -1,3 +1,4 @@
-from DEV_NETFIX.app import main
+from dev_netfix.app import main
+
 if __name__ == "__main__":
     main()
