@@ -67,7 +67,7 @@ class MainWindow(QMainWindow):
 
         grid = QGridLayout(); grid.setSpacing(12)
         self.cards = {
-            "ethernet": Card("ETHERNET ADAPTER"),
+            "ethernet": Card("PRIMARY NETWORK ADAPTER"),
             "ip": Card("IP ADDRESS"),
             "dhcp": Card("DHCP"),
             "dns": Card("DNS / RESOLUTION"),
@@ -118,33 +118,37 @@ class MainWindow(QMainWindow):
     def show_diagnostics(self, data):
         self.last = data
         ads = data.get("adapters", [])
+        if not isinstance(ads, list):
+            ads = [ads] if ads else []
+
+        primary = data.get("primary_adapter") or {}
         self.adapter.clear()
-        for a in ads:
-            self.adapter.addItem(f"{a.get('Name','?')} — {a.get('Status','?')}", a.get("Name"))
-        active = [a for a in ads if str(a.get("Status","")).lower() == "up"]
-        self.cards["ethernet"].value.setText(active[0].get("Name","Up") if active else "No active adapter")
-        configs = data.get("ip_config", [])
-        ip = gateway = dns = "Not detected"
-        for c in configs:
-            if c.get("IPv4Address"):
-                v = c["IPv4Address"]
-                ip = ", ".join(x.get("IPAddress","") for x in (v if isinstance(v,list) else [v]))
-            if c.get("IPv4DefaultGateway"):
-                v = c["IPv4DefaultGateway"]
-                gateway = ", ".join(x.get("NextHop","") for x in (v if isinstance(v,list) else [v]))
-            if c.get("DNSServer"):
-                v = c["DNSServer"]
-                dns = ", ".join(x.get("ServerAddresses","") if isinstance(x.get("ServerAddresses"),str) else ", ".join(x.get("ServerAddresses",[])) for x in (v if isinstance(v,list) else [v]))
-        self.cards["ip"].value.setText(ip[:30])
-        self.cards["gateway"].value.setText(gateway[:30])
-        self.cards["dns"].value.setText(dns[:30])
-        dhcp = data.get("dhcp", [])
-        self.cards["dhcp"].value.setText(", ".join(sorted(set(str(x.get("Dhcp","Unknown")) for x in dhcp))) or "Unknown")
+        for adapter in ads:
+            name = adapter.get("Name") or adapter.get("InterfaceAlias") or "Unknown adapter"
+            status = adapter.get("Status", "Unknown")
+            self.adapter.addItem(f"{name} — {status}", name)
+
+        primary_name = primary.get("Name") or primary.get("InterfaceAlias")
+        if primary_name:
+            selected_index = self.adapter.findData(primary_name)
+            if selected_index >= 0:
+                self.adapter.setCurrentIndex(selected_index)
+            self.cards["ethernet"].value.setText(primary_name)
+            self.cards["ip"].value.setText(primary.get("IPv4Address") or "No IPv4 address")
+            self.cards["gateway"].value.setText(primary.get("DefaultGateway") or "No default gateway")
+            self.cards["dns"].value.setText(primary.get("DnsServers") or "No DNS server detected")
+            self.cards["dhcp"].value.setText(primary.get("Dhcp") or "Unknown")
+        else:
+            self.cards["ethernet"].value.setText("No default-route adapter")
+            self.cards["ip"].value.setText("Not detected")
+            self.cards["gateway"].value.setText("Not detected")
+            self.cards["dns"].value.setText("Not detected")
+            self.cards["dhcp"].value.setText("Unknown")
+
         tests = data.get("tests", {})
-        ok = all(x.get("ok") for x in tests.values())
-        self.cards["internet"].value.setText("Online" if ok else "Needs attention")
+        self.cards["internet"].value.setText("Online" if data.get("internet_ok") else "Needs attention")
         self.report.setPlainText(json.dumps(data, indent=2, ensure_ascii=False, default=str))
-        self.statusBar().showMessage("Diagnostics complete.")
+        self.statusBar().showMessage("Diagnostics complete. Primary adapter: " + (primary_name or "not detected"))
 
     def require_admin(self):
         if not net.is_admin():
