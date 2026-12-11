@@ -262,6 +262,20 @@ class MainWindow(QMainWindow):
         actions.addWidget(self.adapter_label, 1, 0)
         actions.addWidget(self.adapter, 1, 1)
         layout.addWidget(action_panel)
+
+        activity_panel = QFrame()
+        activity_panel.setObjectName("Panel")
+        activity_layout = QVBoxLayout(activity_panel)
+        activity_layout.setContentsMargins(14, 12, 14, 12)
+        activity_heading = QLabel("RECENT ACTIVITY")
+        activity_heading.setObjectName("Eyebrow")
+        self.activity_list = QListWidget()
+        self.activity_list.setMaximumHeight(112)
+        self.activity_list.setSpacing(3)
+        self.activity_list.addItem("Waiting for the first diagnostics run…")
+        activity_layout.addWidget(activity_heading)
+        activity_layout.addWidget(self.activity_list)
+        layout.addWidget(activity_panel)
         layout.addStretch()
         return page
 
@@ -411,8 +425,13 @@ class MainWindow(QMainWindow):
 
     def add_activity(self, title, detail):
         stamp = datetime.now().strftime("%H:%M:%S")
-        self.activity_items.insert(0, f"{stamp}  •  {title} — {detail}")
+        entry = f"{stamp}  •  {title} — {detail}"
+        self.activity_items.insert(0, entry)
         self.activity_items = self.activity_items[:30]
+        if hasattr(self, "activity_list"):
+            self.activity_list.insertItem(0, entry)
+            while self.activity_list.count() > 8:
+                self.activity_list.takeItem(self.activity_list.count() - 1)
 
     def require_admin(self):
         if not net.is_admin():
