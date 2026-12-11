@@ -18,7 +18,7 @@ STYLE = """
 QMainWindow, QWidget#Root { background: #0a1020; color: #e8eef8; font-size: 10pt; }
 QWidget#Page { background: #0a1020; }
 QFrame#Sidebar { background: #0d1729; border: 1px solid #1e2c43; border-radius: 16px; }
-QLabel#Brand { color: #f5f8ff; font-size: 19pt; font-weight: 800; letter-spacing: 1px; }
+QLabel#Brand { color: #f5f8ff; font-size: 15pt; font-weight: 800; letter-spacing: 0.4px; }
 QLabel#BrandMark { color: #55a8ff; font-size: 23pt; font-weight: 900; }
 QLabel#Eyebrow { color: #6eaef5; font-size: 8pt; font-weight: 700; letter-spacing: 1.2px; }
 QLabel#PageTitle { color: #f4f7fc; font-size: 23pt; font-weight: 750; }
@@ -165,13 +165,13 @@ class MainWindow(QMainWindow):
         header_text = QVBoxLayout()
         eyebrow = QLabel("NETWORK CONTROL CENTER")
         eyebrow.setObjectName("Eyebrow")
-        title = QLabel("Network Overview")
-        title.setObjectName("PageTitle")
-        subtitle = QLabel("Monitor your connection, inspect adapters and run guided repairs.")
-        subtitle.setObjectName("Subtle")
+        self.page_title = QLabel("Network Overview")
+        self.page_title.setObjectName("PageTitle")
+        self.page_subtitle = QLabel("Monitor your connection, inspect adapters and run guided repairs.")
+        self.page_subtitle.setObjectName("Subtle")
         header_text.addWidget(eyebrow)
-        header_text.addWidget(title)
-        header_text.addWidget(subtitle)
+        header_text.addWidget(self.page_title)
+        header_text.addWidget(self.page_subtitle)
         header.addLayout(header_text)
         header.addStretch()
 
@@ -353,12 +353,8 @@ class MainWindow(QMainWindow):
             "Review adapter information, routes and connectivity test results.",
             "Run a specific repair with confirmation and administrator checks."
         ]
-        # The page heading is updated without rebuilding the workspace.
-        self.findChild(QLabel, "PageTitle")
-        for label in self.findChildren(QLabel):
-            if label.objectName() == "PageTitle" and label.text() != "Repair Center":
-                label.setText(titles[index])
-                break
+        self.page_title.setText(titles[index])
+        self.page_subtitle.setText(subtitles[index])
 
     def start(self, fn, callback):
         if self.worker and self.worker.isRunning():
@@ -429,6 +425,8 @@ class MainWindow(QMainWindow):
         self.activity_items.insert(0, entry)
         self.activity_items = self.activity_items[:30]
         if hasattr(self, "activity_list"):
+            if self.activity_list.count() == 1 and self.activity_list.item(0).text().startswith("Waiting for"):
+                self.activity_list.clear()
             self.activity_list.insertItem(0, entry)
             while self.activity_list.count() > 8:
                 self.activity_list.takeItem(self.activity_list.count() - 1)
