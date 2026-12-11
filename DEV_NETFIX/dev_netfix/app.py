@@ -3,12 +3,12 @@ import os
 import sys
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal, QTimer
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QFrame, QTextEdit, QMessageBox, QComboBox, QGridLayout,
     QProgressBar, QTabWidget, QListWidget, QListWidgetItem, QScrollArea,
-    QSizePolicy
+    QSizePolicy, QTableWidget, QTableWidgetItem, QHeaderView
 )
 from . import network_engine as net
 
@@ -139,12 +139,14 @@ class MainWindow(QMainWindow):
         self.dashboard_page = self.build_dashboard_page()
         self.details_page = self.build_details_page()
         self.repair_page = self.build_repair_page()
+        self.adapters_page = self.build_adapters_page()
         self.tabs.addTab(self.dashboard_page, "Overview")
         self.tabs.addTab(self.details_page, "Diagnostics")
+        self.tabs.addTab(self.adapters_page, "Adapters")
         self.tabs.addTab(self.repair_page, "Repair Center")
 
         self.nav_buttons = []
-        for label, index in [("▦   Overview", 0), ("⌁   Diagnostics", 1), ("⚙   Repair Center", 2)]:
+        for label, index in [("▦   Overview", 0), ("⌁   Diagnostics", 1), ("▤   Adapters", 2), ("⚙   Repair Center", 3)]:
             button = QPushButton(label)
             button.setObjectName("SidebarButton")
             button.setCheckable(True)
@@ -189,6 +191,10 @@ class MainWindow(QMainWindow):
         main_col.addWidget(self.tabs, 1)
         shell.addLayout(main_col, 1)
         self.statusBar().showMessage("Ready • Run diagnostics to inspect your active network.")
+        self.monitor_timer = QTimer(self)
+        self.monitor_timer.setInterval(10000)
+        self.monitor_timer.timeout.connect(self.refresh_live_overview)
+        self._last_live_signature = None
         self.navigate(0)
         self.refresh()
 
@@ -269,6 +275,16 @@ class MainWindow(QMainWindow):
         actions.addWidget(self.adapter_label, 1, 0)
         actions.addWidget(self.adapter, 1, 1)
         layout.addWidget(action_panel)
+
+        monitor_row = QHBoxLayout()
+        self.monitor_state = QLabel("LIVE MONITORING  •  STARTING")
+        self.monitor_state.setObjectName("Eyebrow")
+        self.monitor_toggle = QPushButton("Pause monitoring")
+        self.monitor_toggle.clicked.connect(self.toggle_monitoring)
+        monitor_row.addWidget(self.monitor_state)
+        monitor_row.addStretch()
+        monitor_row.addWidget(self.monitor_toggle)
+        layout.addLayout(monitor_row)
 
         activity_panel = QFrame()
         activity_panel.setObjectName("Panel")
@@ -351,14 +367,109 @@ class MainWindow(QMainWindow):
         layout.addStretch()
         return page
 
+
+    def build_adapters_page(self):
+        page = QWidget()
+        page.setObjectName("Page")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 8, 0, 0)
+        title = QLabel("Network Adapters")
+        title.setObjectName("PageTitle")
+        desc = QLabel("Live inventory of detected network interfaces, including virtual adapters.")
+        desc.setObjectName("Subtle")
+        layout.addWidget(title)
+        layout.addWidget(desc)
+        panel = QFrame()
+        panel.setObjectName("Panel")
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.setContentsMargins(14, 14, 14, 14)
+        toolbar = QHBoxLayout()
+        self.adapter_count = QLabel("0 adapters detected")
+        self.adapter_count.setObjectName("SectionTitle")
+        refresh = QPushButton("Refresh adapter list")
+        refresh.clicked.connect(self.refresh_live_overview)
+        toolbar.addWidget(self.adapter_count)
+        toolbar.addStretch()
+        toolbar.addWidget(refresh)
+        panel_layout.addLayout(toolbar)
+        self.adapter_table = QTableWidget(0, 7)
+        self.adapter_table.setHorizontalHeaderLabels(["Adapter", "Description", "Status", "IPv4", "Gateway", "DNS", "DHCP"])
+        self.adapter_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.adapter_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.adapter_table.setSelectionMode(QTableWidget.SingleSelection)
+        self.adapter_table.verticalHeader().setVisible(False)
+        self.adapter_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.adapter_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        for col in range(2, 7):
+            self.adapter_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        self.adapter_table.setMinimumHeight(300)
+        panel_layout.addWidget(self.adapter_table)
+        layout.addWidget(panel)
+        layout.addStretch()
+        return page
+
+    def toggle_monitoring(self):
+        if self.monitor_timer.isActive():
+            self.monitor_timer.stop()
+            self.monitor_toggle.setText("Resume monitoring")
+            self.monitor_state.setText("LIVE MONITORING  •  PAUSED")
+            self.statusBar().showMessage("Live monitoring paused.")
+        else:
+            self.monitor_timer.start()
+            self.monitor_toggle.setText("Pause monitoring")
+            self.monitor_state.setText("LIVE MONITORING  •  ACTIVE  •  10s interval")
+            self.refresh_live_overview()
+
+    def refresh_live_overview(self):
+        if self.worker and self.worker.isRunning():
+            return
+        self.start(net.network_overview, self.update_live_overview)
+
+    def update_live_overview(self, data):
+        adapters = data.get("adapters", [])
+        if not isinstance(adapters, list):
+            adapters = [adapters] if adapters else []
+        self.adapter_table.setRowCount(len(adapters))
+        for row, adapter in enumerate(adapters):
+            values = [
+                adapter.get("Name") or adapter.get("InterfaceAlias") or "Unknown",
+                adapter.get("Description", ""),
+                adapter.get("Status", "Unknown"),
+                adapter.get("IPv4Address", ""),
+                adapter.get("DefaultGateway", ""),
+                adapter.get("DnsServers", ""),
+                adapter.get("Dhcp", "Unknown"),
+            ]
+            for col, value in enumerate(values):
+                item = QTableWidgetItem(str(value or "—"))
+                item.setToolTip(str(value or "—"))
+                self.adapter_table.setItem(row, col, item)
+        self.adapter_count.setText(f"{len(adapters)} adapters detected")
+        primary = data.get("primary_adapter") or {}
+        primary_name = primary.get("Name") or primary.get("InterfaceAlias")
+        signature = tuple((a.get("Name"), a.get("Status"), a.get("IPv4Address"), a.get("DefaultGateway")) for a in adapters)
+        if self._last_live_signature is not None and signature != self._last_live_signature:
+            self.add_activity("Network adapter change detected", "Adapter status or IP configuration changed")
+            self.statusBar().showMessage("Network configuration changed • Live adapter list updated.")
+        self._last_live_signature = signature
+        if primary_name:
+            self.cards["ethernet"].value.setText(primary_name)
+            self.cards["ip"].value.setText(primary.get("IPv4Address") or "No IPv4 address")
+            self.cards["gateway"].value.setText(primary.get("DefaultGateway") or "No gateway")
+            self.cards["dns"].value.setText(primary.get("DnsServers") or "No DNS server")
+            self.cards["dhcp"].value.setText(primary.get("Dhcp") or "Unknown")
+        if self.monitor_timer.isActive():
+            self.monitor_state.setText("LIVE MONITORING  •  ACTIVE  •  10s interval")
+
     def navigate(self, index):
         self.tabs.setCurrentIndex(index)
         for i, button in enumerate(self.nav_buttons):
             button.setChecked(i == index)
-        titles = ["Network Overview", "Diagnostic Details", "Repair Center"]
+        titles = ["Network Overview", "Diagnostic Details", "Network Adapters", "Repair Center"]
         subtitles = [
             "Monitor your connection, inspect adapters and run guided repairs.",
             "Review adapter information, routes and connectivity test results.",
+            "Inspect physical and virtual network interfaces and their live status.",
             "Run a specific repair with confirmation and administrator checks."
         ]
         self.page_title.setText(titles[index])
@@ -426,6 +537,11 @@ class MainWindow(QMainWindow):
             "Diagnostics complete • Primary adapter: " + (primary_name or "not detected")
         )
         self.add_activity("Diagnostics refreshed", "Connection is online" if online else "Network needs attention")
+        self.update_live_overview({"adapters": adapters, "primary_adapter": primary, "routes": data.get("routes", [])})
+        if not self.monitor_timer.isActive():
+            self.monitor_timer.start()
+            self.monitor_toggle.setText("Pause monitoring")
+            self.monitor_state.setText("LIVE MONITORING  •  ACTIVE  •  10s interval")
 
     def add_activity(self, title, detail):
         stamp = datetime.now().strftime("%H:%M:%S")
