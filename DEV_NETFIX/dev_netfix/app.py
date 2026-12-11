@@ -1,115 +1,363 @@
 import json
 import os
 import sys
-import subprocess
+from datetime import datetime
+
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QFrame, QTextEdit, QMessageBox, QComboBox, QGridLayout,
-    QProgressBar
+    QProgressBar, QTabWidget, QListWidget, QListWidgetItem, QScrollArea,
+    QSizePolicy
 )
 from . import network_engine as net
 
+
 STYLE = """
-QMainWindow, QWidget { background: #0b1220; color: #e7edf7; font-family: Segoe UI; font-size: 10pt; }
-QFrame#Card { background: #121d30; border: 1px solid #263650; border-radius: 13px; }
-QLabel#Title { font-size: 23pt; font-weight: 700; color: #f4f7fb; }
-QLabel#Sub { color: #9fb0c8; font-size: 10pt; }
-QLabel#Metric { font-size: 15pt; font-weight: 650; color: #eaf2ff; }
-QLabel#Caption { color: #94a8c4; font-size: 9pt; }
-QPushButton { background: #1d3150; border: 1px solid #36547d; border-radius: 9px; padding: 10px 13px; color: #f4f7fb; font-weight: 600; }
-QPushButton:hover { background: #29466e; }
-QPushButton#Primary { background: #1478e8; border: 0; font-size: 12pt; padding: 15px; }
-QPushButton#Primary:hover { background: #2b8cff; }
-QPushButton#Danger { background: #5b2932; border-color: #87404b; }
-QTextEdit, QComboBox { background: #0e1929; border: 1px solid #2a3c56; border-radius: 8px; padding: 8px; color: #e7edf7; }
-QProgressBar { border: 1px solid #2a3c56; border-radius: 6px; background: #0e1929; height: 10px; }
-QProgressBar::chunk { background: #1684ef; border-radius: 5px; }
+* { font-family: "Segoe UI"; }
+QMainWindow, QWidget#Root { background: #0a1020; color: #e8eef8; font-size: 10pt; }
+QWidget#Page { background: #0a1020; }
+QFrame#Sidebar { background: #0d1729; border: 1px solid #1e2c43; border-radius: 16px; }
+QLabel#Brand { color: #f5f8ff; font-size: 19pt; font-weight: 800; letter-spacing: 1px; }
+QLabel#BrandMark { color: #55a8ff; font-size: 23pt; font-weight: 900; }
+QLabel#Eyebrow { color: #6eaef5; font-size: 8pt; font-weight: 700; letter-spacing: 1.2px; }
+QLabel#PageTitle { color: #f4f7fc; font-size: 23pt; font-weight: 750; }
+QLabel#Subtle { color: #91a3bd; font-size: 9pt; }
+QLabel#SectionTitle { color: #edf3fc; font-size: 12pt; font-weight: 700; }
+QLabel#Metric { color: #f6f9ff; font-size: 19pt; font-weight: 750; }
+QLabel#MetricSmall { color: #eaf2ff; font-size: 13pt; font-weight: 650; }
+QLabel#CardCaption { color: #8fa4c2; font-size: 8pt; font-weight: 700; letter-spacing: 0.8px; }
+QLabel#StatusPill { background: #123a32; color: #70e0b3; border: 1px solid #21644f; border-radius: 10px; padding: 6px 12px; font-weight: 700; }
+QLabel#StatusWarn { background: #3b2c17; color: #ffd27b; border: 1px solid #705225; border-radius: 10px; padding: 6px 12px; font-weight: 700; }
+QFrame#MetricCard { background: #111d31; border: 1px solid #243650; border-radius: 14px; }
+QFrame#Panel { background: #0f1a2c; border: 1px solid #22344e; border-radius: 14px; }
+QFrame#HealthPanel { background: #10243a; border: 1px solid #23517a; border-radius: 14px; }
+QPushButton { background: #172943; color: #eaf2ff; border: 1px solid #2c4567; border-radius: 9px; padding: 10px 13px; font-weight: 600; }
+QPushButton:hover { background: #203b60; border-color: #4778ad; }
+QPushButton:pressed { background: #10213a; }
+QPushButton#Primary { background: #1678e8; color: white; border: 1px solid #2589f5; padding: 13px 16px; font-size: 11pt; font-weight: 750; }
+QPushButton#Primary:hover { background: #2a8cf7; }
+QPushButton#SidebarButton { text-align: left; background: transparent; border: 0; color: #9aacc5; padding: 11px 13px; }
+QPushButton#SidebarButton:hover, QPushButton#SidebarButton:checked { background: #172b47; color: #ffffff; border: 1px solid #2b4c72; }
+QPushButton#Danger { background: #38202a; border-color: #70404d; color: #ffdce2; }
+QComboBox, QTextEdit, QListWidget { background: #0b1627; color: #e8eef8; border: 1px solid #293c57; border-radius: 9px; padding: 8px; selection-background-color: #1b65b5; }
+QComboBox::drop-down { border: 0; width: 25px; }
+QTabWidget::pane { border: 1px solid #243650; border-radius: 12px; background: #0d1728; top: -1px; }
+QTabBar::tab { background: #111d31; color: #91a3bd; padding: 10px 18px; margin-right: 5px; border-top-left-radius: 8px; border-top-right-radius: 8px; }
+QTabBar::tab:selected { background: #1a3454; color: #ffffff; border-bottom: 2px solid #3c9cff; }
+QProgressBar { background: #0b1627; border: 1px solid #293c57; border-radius: 5px; height: 8px; }
+QProgressBar::chunk { background: #258cf0; border-radius: 4px; }
+QStatusBar { background: #0b1423; color: #8fa4c2; border-top: 1px solid #1d2c42; }
+QScrollArea { border: 0; }
 """
+
 
 class Worker(QThread):
     done = Signal(object)
     failed = Signal(str)
+
     def __init__(self, fn):
         super().__init__()
         self.fn = fn
-    def run(self):
-        try: self.done.emit(self.fn())
-        except Exception as e: self.failed.emit(str(e))
 
-class Card(QFrame):
-    def __init__(self, title, value="Checking…"):
+    def run(self):
+        try:
+            self.done.emit(self.fn())
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class MetricCard(QFrame):
+    def __init__(self, caption, value="Checking…", icon="•"):
         super().__init__()
-        self.setObjectName("Card")
-        lay = QVBoxLayout(self)
-        cap = QLabel(title); cap.setObjectName("Caption")
-        self.value = QLabel(value); self.value.setObjectName("Metric")
-        lay.addWidget(cap); lay.addWidget(self.value)
+        self.setObjectName("MetricCard")
+        self.setMinimumHeight(112)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 13, 16, 14)
+        layout.setSpacing(8)
+        top = QHBoxLayout()
+        cap = QLabel(caption.upper())
+        cap.setObjectName("CardCaption")
+        mark = QLabel(icon)
+        mark.setStyleSheet("color:#57a9ff;font-size:15pt;font-weight:800;")
+        top.addWidget(cap)
+        top.addStretch()
+        top.addWidget(mark)
+        self.value = QLabel(value)
+        self.value.setObjectName("Metric")
+        self.value.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        layout.addLayout(top)
+        layout.addWidget(self.value)
+
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("DEV NETFIX")
-        self.resize(1100, 760)
+        self.setWindowTitle("DEV NETFIX — Smart Network Automation")
+        self.resize(1240, 850)
+        self.setMinimumSize(980, 700)
         self.worker = None
-        central = QWidget(); self.setCentralWidget(central)
-        root = QVBoxLayout(central); root.setContentsMargins(26, 22, 26, 22); root.setSpacing(16)
+        self.last = {}
+        self.activity_items = []
 
-        top = QHBoxLayout()
-        heading = QVBoxLayout()
-        title = QLabel("DEV NETFIX"); title.setObjectName("Title")
-        sub = QLabel("Smart Network Automation  •  Windows 10 / 11"); sub.setObjectName("Sub")
-        heading.addWidget(title); heading.addWidget(sub)
-        top.addLayout(heading); top.addStretch()
-        self.admin_label = QLabel("Administrator: " + ("Yes" if net.is_admin() else "No — repairs may need elevation"))
-        self.admin_label.setObjectName("Sub"); top.addWidget(self.admin_label)
-        root.addLayout(top)
+        root_widget = QWidget()
+        root_widget.setObjectName("Root")
+        self.setCentralWidget(root_widget)
+        shell = QHBoxLayout(root_widget)
+        shell.setContentsMargins(18, 16, 18, 14)
+        shell.setSpacing(16)
 
-        grid = QGridLayout(); grid.setSpacing(12)
-        self.cards = {
-            "ethernet": Card("PRIMARY NETWORK ADAPTER"),
-            "ip": Card("IP ADDRESS"),
-            "dhcp": Card("DHCP"),
-            "dns": Card("DNS / RESOLUTION"),
-            "gateway": Card("DEFAULT GATEWAY"),
-            "internet": Card("INTERNET CONNECTIVITY"),
-        }
-        for i, c in enumerate(self.cards.values()): grid.addWidget(c, i//3, i%3)
-        root.addLayout(grid)
+        sidebar = QFrame()
+        sidebar.setObjectName("Sidebar")
+        sidebar.setFixedWidth(205)
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(16, 20, 16, 16)
+        side.setSpacing(12)
 
-        self.auto = QPushButton("ONE-CLICK AUTO FIX"); self.auto.setObjectName("Primary")
-        self.auto.clicked.connect(self.confirm_auto_fix); root.addWidget(self.auto)
+        brand_row = QHBoxLayout()
+        brand_mark = QLabel("D")
+        brand_mark.setObjectName("BrandMark")
+        brand_name = QLabel("DEV NETFIX")
+        brand_name.setObjectName("Brand")
+        brand_row.addWidget(brand_mark)
+        brand_row.addWidget(brand_name)
+        brand_row.addStretch()
+        side.addLayout(brand_row)
 
-        actions = QGridLayout(); actions.setSpacing(10)
-        buttons = [
-            ("Refresh Diagnostics", self.refresh),
-            ("Flush DNS Cache", self.confirm_dns),
-            ("DHCP Release / Renew", self.confirm_renew),
-            ("Enable DHCP + Automatic DNS", self.confirm_enable_dhcp),
-            ("Reset Winsock", self.confirm_winsock),
-            ("Reset TCP/IP", self.confirm_tcp),
-        ]
-        for i, (label, fn) in enumerate(buttons):
-            b = QPushButton(label); b.clicked.connect(fn); actions.addWidget(b, i//3, i%3)
-        root.addLayout(actions)
+        tagline = QLabel("SMART NETWORK\nAUTOMATION")
+        tagline.setObjectName("Eyebrow")
+        side.addWidget(tagline)
+        side.addSpacing(22)
 
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Ethernet adapter:"))
-        self.adapter = QComboBox(); self.adapter.setMinimumWidth(330); row.addWidget(self.adapter)
-        row.addStretch()
-        self.progress = QProgressBar(); self.progress.setRange(0, 0); self.progress.hide(); self.progress.setMaximumWidth(160)
-        row.addWidget(self.progress); root.addLayout(row)
+        nav_label = QLabel("WORKSPACE")
+        nav_label.setObjectName("Eyebrow")
+        side.addWidget(nav_label)
 
-        self.report = QTextEdit(); self.report.setReadOnly(True); self.report.setPlaceholderText("Diagnostics and repair results will appear here.")
-        root.addWidget(self.report, 1)
-        self.statusBar().showMessage("Ready. Run diagnostics to inspect the network.")
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().hide()
+        self.dashboard_page = self.build_dashboard_page()
+        self.details_page = self.build_details_page()
+        self.repair_page = self.build_repair_page()
+        self.tabs.addTab(self.dashboard_page, "Overview")
+        self.tabs.addTab(self.details_page, "Diagnostics")
+        self.tabs.addTab(self.repair_page, "Repair Center")
+
+        self.nav_buttons = []
+        for label, index in [("▦   Overview", 0), ("⌁   Diagnostics", 1), ("⚙   Repair Center", 2)]:
+            button = QPushButton(label)
+            button.setObjectName("SidebarButton")
+            button.setCheckable(True)
+            button.clicked.connect(lambda checked=False, i=index: self.navigate(i))
+            side.addWidget(button)
+            self.nav_buttons.append(button)
+        self.nav_buttons[0].setChecked(True)
+
+        side.addStretch()
+        version = QLabel("DEV NETFIX\nWindows 10 / 11\n\nLocal diagnostics • No cloud required")
+        version.setObjectName("Subtle")
+        side.addWidget(version)
+        shell.addWidget(sidebar)
+
+        main_col = QVBoxLayout()
+        main_col.setSpacing(12)
+        header = QHBoxLayout()
+        header_text = QVBoxLayout()
+        eyebrow = QLabel("NETWORK CONTROL CENTER")
+        eyebrow.setObjectName("Eyebrow")
+        title = QLabel("Network Overview")
+        title.setObjectName("PageTitle")
+        subtitle = QLabel("Monitor your connection, inspect adapters and run guided repairs.")
+        subtitle.setObjectName("Subtle")
+        header_text.addWidget(eyebrow)
+        header_text.addWidget(title)
+        header_text.addWidget(subtitle)
+        header.addLayout(header_text)
+        header.addStretch()
+
+        self.admin_label = QLabel("ADMIN  •  " + ("ACTIVE" if net.is_admin() else "NOT ELEVATED"))
+        self.admin_label.setObjectName("StatusPill" if net.is_admin() else "StatusWarn")
+        header.addWidget(self.admin_label, alignment=Qt.AlignTop)
+        main_col.addLayout(header)
+
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.hide()
+        self.progress.setMaximumHeight(8)
+        main_col.addWidget(self.progress)
+
+        main_col.addWidget(self.tabs, 1)
+        shell.addLayout(main_col, 1)
+        self.statusBar().showMessage("Ready • Run diagnostics to inspect your active network.")
+        self.navigate(0)
         self.refresh()
 
+    def build_dashboard_page(self):
+        page = QWidget()
+        page.setObjectName("Page")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 8, 0, 0)
+        layout.setSpacing(13)
+
+        health = QFrame()
+        health.setObjectName("HealthPanel")
+        h = QHBoxLayout(health)
+        h.setContentsMargins(18, 13, 18, 13)
+        health_text = QVBoxLayout()
+        label = QLabel("CONNECTION HEALTH")
+        label.setObjectName("Eyebrow")
+        self.health_title = QLabel("Checking your network…")
+        self.health_title.setStyleSheet("font-size:14pt;font-weight:750;color:#f4f8ff;")
+        self.health_subtitle = QLabel("Diagnostics are running in the background.")
+        self.health_subtitle.setObjectName("Subtle")
+        health_text.addWidget(label)
+        health_text.addWidget(self.health_title)
+        health_text.addWidget(self.health_subtitle)
+        h.addLayout(health_text)
+        h.addStretch()
+        self.internet_badge = QLabel("CHECKING")
+        self.internet_badge.setObjectName("StatusWarn")
+        h.addWidget(self.internet_badge)
+        layout.addWidget(health)
+
+        metrics = QGridLayout()
+        metrics.setSpacing(11)
+        self.cards = {
+            "ethernet": MetricCard("Primary network adapter", "Checking…", "⌁"),
+            "ip": MetricCard("IPv4 address", "Checking…", "IP"),
+            "gateway": MetricCard("Default gateway", "Checking…", "↗"),
+            "dns": MetricCard("DNS resolver", "Checking…", "DNS"),
+            "dhcp": MetricCard("DHCP mode", "Checking…", "◉"),
+            "internet": MetricCard("Internet connectivity", "Checking…", "◎"),
+        }
+        for index, card in enumerate(self.cards.values()):
+            metrics.addWidget(card, index // 3, index % 3)
+        layout.addLayout(metrics)
+
+        action_header = QHBoxLayout()
+        action_title = QLabel("QUICK ACTIONS")
+        action_title.setObjectName("Eyebrow")
+        action_header.addWidget(action_title)
+        action_header.addStretch()
+        self.refresh_button = QPushButton("↻  Refresh diagnostics")
+        self.refresh_button.clicked.connect(self.refresh)
+        action_header.addWidget(self.refresh_button)
+        layout.addLayout(action_header)
+
+        action_panel = QFrame()
+        action_panel.setObjectName("Panel")
+        actions = QGridLayout(action_panel)
+        actions.setContentsMargins(14, 14, 14, 14)
+        actions.setSpacing(10)
+        self.auto = QPushButton("✦  ONE-CLICK AUTO FIX")
+        self.auto.setObjectName("Primary")
+        self.auto.clicked.connect(self.confirm_auto_fix)
+        actions.addWidget(self.auto, 0, 0, 1, 2)
+
+        self.adapter = QComboBox()
+        self.adapter.setMinimumHeight(42)
+        self.adapter.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.adapter_label = QLabel("TARGET NETWORK ADAPTER")
+        self.adapter_label.setObjectName("CardCaption")
+        actions.addWidget(self.adapter_label, 1, 0)
+        actions.addWidget(self.adapter, 1, 1)
+        layout.addWidget(action_panel)
+        layout.addStretch()
+        return page
+
+    def build_details_page(self):
+        page = QWidget()
+        page.setObjectName("Page")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 8, 0, 0)
+        title = QLabel("Diagnostic Details")
+        title.setObjectName("SectionTitle")
+        desc = QLabel("Structured output from Windows network diagnostics.")
+        desc.setObjectName("Subtle")
+        self.report = QTextEdit()
+        self.report.setReadOnly(True)
+        self.report.setPlaceholderText("Diagnostic report will appear here.")
+        layout.addWidget(title)
+        layout.addWidget(desc)
+        layout.addWidget(self.report, 1)
+        return page
+
+    def build_repair_page(self):
+        page = QWidget()
+        page.setObjectName("Page")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 8, 0, 0)
+        title = QLabel("Repair Center")
+        title.setObjectName("PageTitle")
+        desc = QLabel("Choose a specific repair. Administrator permission and confirmation are required.")
+        desc.setObjectName("Subtle")
+        layout.addWidget(title)
+        layout.addWidget(desc)
+
+        panel = QFrame()
+        panel.setObjectName("Panel")
+        grid = QGridLayout(panel)
+        grid.setContentsMargins(18, 18, 18, 18)
+        grid.setSpacing(12)
+        actions = [
+            ("Flush DNS Cache", self.confirm_dns, "Clears the local DNS resolver cache."),
+            ("DHCP Release / Renew", self.confirm_renew, "Renews DHCP leases; connection may briefly drop."),
+            ("Enable DHCP + Automatic DNS", self.confirm_enable_dhcp, "Changes the selected adapter to automatic IPv4 and DNS."),
+            ("Reset Winsock", self.confirm_winsock, "Resets the Winsock catalog; restart may be required."),
+            ("Reset TCP/IP", self.confirm_tcp, "Resets Windows TCP/IP configuration; custom settings may be affected."),
+        ]
+        for i, (name, fn, detail) in enumerate(actions):
+            card = QFrame()
+            card.setObjectName("MetricCard")
+            box = QVBoxLayout(card)
+            box.setContentsMargins(13, 12, 13, 12)
+            name_label = QLabel(name)
+            name_label.setObjectName("SectionTitle")
+            detail_label = QLabel(detail)
+            detail_label.setObjectName("Subtle")
+            detail_label.setWordWrap(True)
+            button = QPushButton("Run action")
+            if "Reset" in name:
+                button.setObjectName("Danger")
+            button.clicked.connect(fn)
+            box.addWidget(name_label)
+            box.addWidget(detail_label)
+            box.addStretch()
+            box.addWidget(button)
+            grid.addWidget(card, i // 2, i % 2)
+        layout.addWidget(panel)
+        layout.addStretch()
+        return page
+
+    def navigate(self, index):
+        self.tabs.setCurrentIndex(index)
+        for i, button in enumerate(self.nav_buttons):
+            button.setChecked(i == index)
+        titles = ["Network Overview", "Diagnostic Details", "Repair Center"]
+        subtitles = [
+            "Monitor your connection, inspect adapters and run guided repairs.",
+            "Review adapter information, routes and connectivity test results.",
+            "Run a specific repair with confirmation and administrator checks."
+        ]
+        # The page heading is updated without rebuilding the workspace.
+        self.findChild(QLabel, "PageTitle")
+        for label in self.findChildren(QLabel):
+            if label.objectName() == "PageTitle" and label.text() != "Repair Center":
+                label.setText(titles[index])
+                break
+
     def start(self, fn, callback):
-        if self.worker and self.worker.isRunning(): return
-        self.progress.show(); self.statusBar().showMessage("Working…")
-        self.worker = Worker(fn); self.worker.done.connect(lambda x: (self.progress.hide(), callback(x)))
-        self.worker.failed.connect(lambda e: (self.progress.hide(), QMessageBox.critical(self, "Operation failed", e), self.statusBar().showMessage("Operation failed")))
+        if self.worker and self.worker.isRunning():
+            return
+        self.progress.show()
+        self.statusBar().showMessage("Working…")
+        self.worker = Worker(fn)
+        self.worker.done.connect(lambda result: (self.progress.hide(), callback(result)))
+        self.worker.failed.connect(lambda error: (
+            self.progress.hide(),
+            QMessageBox.critical(self, "Operation failed", error),
+            self.statusBar().showMessage("Operation failed")
+        ))
         self.worker.start()
 
     def refresh(self):
@@ -117,96 +365,139 @@ class MainWindow(QMainWindow):
 
     def show_diagnostics(self, data):
         self.last = data
-        ads = data.get("adapters", [])
-        if not isinstance(ads, list):
-            ads = [ads] if ads else []
-
+        adapters = data.get("adapters", [])
+        if not isinstance(adapters, list):
+            adapters = [adapters] if adapters else []
         primary = data.get("primary_adapter") or {}
+
         self.adapter.clear()
-        for adapter in ads:
-            name = adapter.get("Name") or adapter.get("InterfaceAlias") or "Unknown adapter"
-            status = adapter.get("Status", "Unknown")
-            self.adapter.addItem(f"{name} — {status}", name)
+        for item in adapters:
+            name = item.get("Name") or item.get("InterfaceAlias") or "Unknown adapter"
+            status = item.get("Status", "Unknown")
+            self.adapter.addItem(f"{name}   •   {status}", name)
 
         primary_name = primary.get("Name") or primary.get("InterfaceAlias")
         if primary_name:
-            selected_index = self.adapter.findData(primary_name)
-            if selected_index >= 0:
-                self.adapter.setCurrentIndex(selected_index)
+            selected = self.adapter.findData(primary_name)
+            if selected >= 0:
+                self.adapter.setCurrentIndex(selected)
             self.cards["ethernet"].value.setText(primary_name)
             self.cards["ip"].value.setText(primary.get("IPv4Address") or "No IPv4 address")
-            self.cards["gateway"].value.setText(primary.get("DefaultGateway") or "No default gateway")
-            self.cards["dns"].value.setText(primary.get("DnsServers") or "No DNS server detected")
+            self.cards["gateway"].value.setText(primary.get("DefaultGateway") or "No gateway")
+            self.cards["dns"].value.setText(primary.get("DnsServers") or "No DNS server")
             self.cards["dhcp"].value.setText(primary.get("Dhcp") or "Unknown")
         else:
-            self.cards["ethernet"].value.setText("No default-route adapter")
-            self.cards["ip"].value.setText("Not detected")
-            self.cards["gateway"].value.setText("Not detected")
-            self.cards["dns"].value.setText("Not detected")
+            self.cards["ethernet"].value.setText("Not detected")
+            self.cards["ip"].value.setText("—")
+            self.cards["gateway"].value.setText("—")
+            self.cards["dns"].value.setText("—")
             self.cards["dhcp"].value.setText("Unknown")
 
-        tests = data.get("tests", {})
-        self.cards["internet"].value.setText("Online" if data.get("internet_ok") else "Needs attention")
+        online = bool(data.get("internet_ok"))
+        self.cards["internet"].value.setText("Online" if online else "Needs attention")
+        self.internet_badge.setText("●  ONLINE" if online else "●  NEEDS ATTENTION")
+        self.internet_badge.setObjectName("StatusPill" if online else "StatusWarn")
+        self.internet_badge.style().unpolish(self.internet_badge)
+        self.internet_badge.style().polish(self.internet_badge)
+        self.health_title.setText("Your network is connected" if online else "Network needs attention")
+        self.health_subtitle.setText(
+            f"Primary route detected through {primary_name}." if primary_name else "No active default-route adapter was detected."
+        )
         self.report.setPlainText(json.dumps(data, indent=2, ensure_ascii=False, default=str))
-        self.statusBar().showMessage("Diagnostics complete. Primary adapter: " + (primary_name or "not detected"))
+        self.statusBar().showMessage(
+            "Diagnostics complete • Primary adapter: " + (primary_name or "not detected")
+        )
+        self.add_activity("Diagnostics refreshed", "Connection is online" if online else "Network needs attention")
+
+    def add_activity(self, title, detail):
+        stamp = datetime.now().strftime("%H:%M:%S")
+        self.activity_items.insert(0, f"{stamp}  •  {title} — {detail}")
+        self.activity_items = self.activity_items[:30]
 
     def require_admin(self):
         if not net.is_admin():
-            QMessageBox.warning(self, "Administrator required",
-                "This repair requires Administrator rights. Close the app and choose “Run as administrator”.")
+            QMessageBox.warning(
+                self, "Administrator required",
+                "This repair requires Administrator rights. Close DEV NETFIX and choose “Run as administrator”."
+            )
             return False
         return True
 
     def confirm_auto_fix(self):
-        if not self.require_admin(): return
-        msg = ("Create a network configuration backup, flush DNS, and renew DHCP-enabled adapters?\n\n"
-               "Static IP adapters will not be changed. DHCP renewal can briefly disconnect the network.")
+        if not self.require_admin():
+            return
+        msg = (
+            "Create a network configuration backup, flush DNS, and renew DHCP-enabled adapters?\n\n"
+            "Static IP adapters will not be changed. DHCP renewal can briefly disconnect the network."
+        )
         if QMessageBox.question(self, "Confirm Auto Fix", msg) == QMessageBox.Yes:
             self.start(net.auto_fix, self.show_repair)
 
     def confirm_dns(self):
-        if not self.require_admin(): return
+        if not self.require_admin():
+            return
         if QMessageBox.question(self, "Flush DNS", "Flush the local DNS resolver cache?") == QMessageBox.Yes:
             self.start(net.flush_dns, self.show_repair)
 
     def confirm_renew(self):
-        if not self.require_admin(): return
-        if QMessageBox.question(self, "DHCP Renew", "Release and renew DHCP leases? This can briefly disconnect the network.") == QMessageBox.Yes:
+        if not self.require_admin():
+            return
+        msg = "Release and renew DHCP leases? This can briefly disconnect the network."
+        if QMessageBox.question(self, "DHCP Release / Renew", msg) == QMessageBox.Yes:
             self.start(net.renew_dhcp, self.show_repair)
 
     def confirm_enable_dhcp(self):
-        if not self.require_admin(): return
+        if not self.require_admin():
+            return
         alias = self.adapter.currentData()
         if not alias:
-            QMessageBox.information(self, "No adapter", "No adapter is selected."); return
-        if QMessageBox.question(self, "Enable DHCP", f"Set IPv4 and DNS to automatic on “{alias}”?\n\nThis will overwrite manual IPv4/DNS settings on this adapter. A backup will be created first.") == QMessageBox.Yes:
+            QMessageBox.information(self, "No adapter", "No adapter is selected.")
+            return
+        msg = (
+            f"Set IPv4 and DNS to automatic on “{alias}”?\n\n"
+            "This overwrites manual IPv4/DNS settings on this adapter. A backup will be created first."
+        )
+        if QMessageBox.question(self, "Enable DHCP", msg) == QMessageBox.Yes:
             def action():
                 backup = net.snapshot()
                 return {"backup": backup, "result": net.enable_dhcp(alias)}
             self.start(action, self.show_repair)
 
     def confirm_winsock(self):
-        if not self.require_admin(): return
-        if QMessageBox.question(self, "Reset Winsock", "Reset Winsock catalog? A Windows restart may be required.") == QMessageBox.Yes:
+        if not self.require_admin():
+            return
+        msg = "Reset Winsock catalog? A Windows restart may be required."
+        if QMessageBox.question(self, "Reset Winsock", msg) == QMessageBox.Yes:
             self.start(net.reset_winsock, self.show_repair)
 
     def confirm_tcp(self):
-        if not self.require_admin(): return
-        if QMessageBox.question(self, "Reset TCP/IP", "Reset TCP/IP settings? This may affect custom network settings; a restart may be required.") == QMessageBox.Yes:
+        if not self.require_admin():
+            return
+        msg = "Reset TCP/IP settings? This may affect custom network settings; a restart may be required."
+        if QMessageBox.question(self, "Reset TCP/IP", msg) == QMessageBox.Yes:
             self.start(net.reset_tcpip, self.show_repair)
 
     def show_repair(self, result):
         self.report.setPlainText(json.dumps(result, indent=2, ensure_ascii=False, default=str))
-        self.statusBar().showMessage("Action completed. Run Refresh Diagnostics to verify connectivity.")
-        QMessageBox.information(self, "Operation finished", "The requested operation has finished. Refresh Diagnostics to verify the result.")
+        self.add_activity("Repair action completed", "Review diagnostic details for command output")
+        self.navigate(1)
+        self.statusBar().showMessage("Action finished • Refresh diagnostics to verify connectivity.")
+        QMessageBox.information(
+            self, "Operation finished",
+            "The requested operation has finished. Refresh Diagnostics to verify the result."
+        )
+
 
 def main():
     if os.name != "nt":
         print("DEV NETFIX is designed for Windows 10/11.")
         sys.exit(1)
-    app = QApplication(sys.argv); app.setStyleSheet(STYLE)
-    w = MainWindow(); w.show()
+    app = QApplication(sys.argv)
+    app.setStyleSheet(STYLE)
+    window = MainWindow()
+    window.show()
     sys.exit(app.exec())
+
 
 if __name__ == "__main__":
     main()
