@@ -221,7 +221,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(health)
 
         metrics = QGridLayout()
-        metrics.setSpacing(11)
+        metrics.setHorizontalSpacing(12)
+        metrics.setVerticalSpacing(16)
+        metrics.setContentsMargins(0, 2, 0, 4)
         self.cards = {
             "ethernet": MetricCard("Primary network adapter", "Checking…", "⌁"),
             "ip": MetricCard("IPv4 address", "Checking…", "IP"),
@@ -231,7 +233,12 @@ class MainWindow(QMainWindow):
             "internet": MetricCard("Internet connectivity", "Checking…", "◎"),
         }
         for index, card in enumerate(self.cards.values()):
+            card.setMinimumHeight(120)
             metrics.addWidget(card, index // 3, index % 3)
+        for column in range(3):
+            metrics.setColumnStretch(column, 1)
+        metrics.setRowMinimumHeight(0, 120)
+        metrics.setRowMinimumHeight(1, 120)
         layout.addLayout(metrics)
 
         action_header = QHBoxLayout()
@@ -270,7 +277,8 @@ class MainWindow(QMainWindow):
         activity_heading = QLabel("RECENT ACTIVITY")
         activity_heading.setObjectName("Eyebrow")
         self.activity_list = QListWidget()
-        self.activity_list.setMaximumHeight(112)
+        self.activity_list.setMinimumHeight(76)
+        self.activity_list.setMaximumHeight(104)
         self.activity_list.setSpacing(3)
         self.activity_list.addItem("Waiting for the first diagnostics run…")
         activity_layout.addWidget(activity_heading)
