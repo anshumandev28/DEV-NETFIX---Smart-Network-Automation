@@ -199,9 +199,13 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     def build_dashboard_page(self):
-        page = QWidget()
+        page = QScrollArea()
         page.setObjectName("Page")
-        layout = QVBoxLayout(page)
+        page.setWidgetResizable(True)
+        page.setFrameShape(QFrame.NoFrame)
+        content = QWidget()
+        content.setObjectName("Page")
+        layout = QVBoxLayout(content)
         layout.setContentsMargins(0, 8, 0, 0)
         layout.setSpacing(13)
 
@@ -239,12 +243,16 @@ class MainWindow(QMainWindow):
             "internet": MetricCard("Internet connectivity", "Checking…", "◎"),
         }
         for index, card in enumerate(self.cards.values()):
-            card.setMinimumHeight(120)
+            card.setMinimumHeight(124)
+            card.setMaximumHeight(142)
+            card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             metrics.addWidget(card, index // 3, index % 3)
         for column in range(3):
             metrics.setColumnStretch(column, 1)
-        metrics.setRowMinimumHeight(0, 120)
-        metrics.setRowMinimumHeight(1, 120)
+        metrics.setRowMinimumHeight(0, 124)
+        metrics.setRowMinimumHeight(1, 124)
+        metrics.setRowStretch(0, 0)
+        metrics.setRowStretch(1, 0)
         layout.addLayout(metrics)
 
         action_header = QHBoxLayout()
@@ -301,6 +309,7 @@ class MainWindow(QMainWindow):
         activity_layout.addWidget(self.activity_list)
         layout.addWidget(activity_panel)
         layout.addStretch()
+        page.setWidget(content)
         return page
 
     def build_details_page(self):
