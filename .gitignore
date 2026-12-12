@@ -1,0 +1,8 @@
+.venv/
+**/.venv/
+.venv-freethreaded/
+**/__pycache__/
+*.py[cod]
+build/
+dist/
+*.spec
